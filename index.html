@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>会議エネルギーコスト & 集中消耗 トラッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Hiragino Sans', 'Meiryo', sans-serif; }
+  canvas { display: block; max-width: 100%; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<header class="bg-slate-800 text-white py-4 px-6 shadow-lg">
+  <div class="max-w-6xl mx-auto flex items-center justify-between flex-wrap gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">⚡ 会議エネルギーコスト & 集中消耗 トラッカー</h1>
+      <p class="text-slate-400 text-sm">週間エネルギーバジェット可視化・削減候補会議ランキング</p>
+    </div>
+    <button id="btnCSV" class="bg-slate-600 hover:bg-slate-500 px-3 py-2 rounded text-sm">📥 CSV出力</button>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-4">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <!-- 会議追加フォーム -->
+    <div class="bg-white rounded-xl p-5 shadow border">
+      <h2 class="font-bold text-gray-700 mb-4">＋ 会議を記録</h2>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">会議名</label>
+          <input id="mName" type="text" placeholder="例: 週次定例・プロジェクトMTG" class="w-full border rounded px-3 py-2 text-sm" aria-label="会議名">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">時間（分）</label>
+            <input id="mDuration" type="number" value="60" min="5" step="5" class="w-full border rounded px-3 py-2 text-sm" aria-label="会議時間">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">参加人数</label>
+            <input id="mAttendees" type="number" value="5" min="1" class="w-full border rounded px-3 py-2 text-sm" aria-label="参加人数">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">集中消耗度 <span id="drainVal" class="text-red-500 font-bold">5</span></label>
+          <input id="mDrain" type="range" min="1" max="10" value="5" class="w-full accent-red-500" aria-label="集中消耗度">
+          <div class="flex justify-between text-xs text-gray-400"><span>軽微</span><span>中程度</span><span>疲弊</span></div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">会議タイプ</label>
+          <select id="mType" class="w-full border rounded px-3 py-2 text-sm" aria-label="会議タイプ">
+            <option value="status">📊 状況共有</option>
+            <option value="decision">🎯 意思決定</option>
+            <option value="brainstorm">💡 ブレインストーミング</option>
+            <option value="review">📝 レビュー</option>
+            <option value="1on1">👥 1on1</option>
+            <option value="training">📚 研修・勉強会</option>
+            <option value="social">🎉 懇親・雑談</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">開催日時</label>
+          <input id="mDatetime" type="datetime-local" class="w-full border rounded px-3 py-2 text-sm" aria-label="開催日時">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">メモ（任意）</label>
+          <textarea id="mNote" rows="2" class="w-full border rounded px-3 py-2 text-sm resize-none" aria-label="メモ" placeholder="成果・課題など"></textarea>
+        </div>
+        <div class="bg-gray-50 rounded p-2 text-xs text-gray-600" id="costPreview"></div>
+        <button id="addMeeting" class="w-full bg-slate-700 hover:bg-slate-600 text-white py-2 rounded-lg font-bold">会議を追加</button>
+      </div>
+    </div>
+
+    <!-- ダッシュボード & ランキング -->
+    <div class="lg:col-span-2 space-y-4">
+      <!-- エネルギーゲージ -->
+      <div class="bg-white rounded-xl p-5 shadow border">
+        <div class="flex items-center gap-3 mb-3">
+          <h2 class="font-bold text-gray-700">⚡ 週間エネルギーバジェット</h2>
+          <span class="text-xs text-gray-400">（100点満点 - 消耗合計）</span>
+        </div>
+        <div class="flex items-center gap-4 mb-3">
+          <div class="flex-1">
+            <div class="flex justify-between text-sm mb-1"><span id="energyLabel" class="font-medium">残エネルギー</span><span id="energyScore" class="font-bold text-xl">100</span></div>
+            <div class="w-full bg-gray-200 rounded-full h-6 overflow-hidden">
+              <div id="energyBar" class="h-6 rounded-full transition-all duration-500 flex items-center justify-end pr-2" style="width:100%">
+                <span class="text-white text-xs font-bold">100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-center text-sm">
+          <div class="bg-gray-50 rounded p-2">
+            <div class="text-gray-500 text-xs">会議数</div>
+            <div id="statCount" class="font-bold text-gray-800">0</div>
+          </div>
+          <div class="bg-gray-50 rounded p-2">
+            <div class="text-gray-500 text-xs">総時間</div>
+            <div id="statTime" class="font-bold text-gray-800">0h</div>
+          </div>
+          <div class="bg-gray-50 rounded p-2">
+            <div class="text-gray-500 text-xs">総コスト</div>
+            <div id="statCost" class="font-bold text-gray-800">0円</div>
+          </div>
+          <div class="bg-gray-50 rounded p-2">
+            <div class="text-gray-500 text-xs">平均消耗</div>
+            <div id="statDrain" class="font-bold text-red-500">0.0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- カットすべき会議ランキング -->
+      <div class="bg-white rounded-xl p-5 shadow border">
+        <h2 class="font-bold text-gray-700 mb-3">🗑 削減候補ランキング（コスト/価値比率）</h2>
+        <div id="rankingList" class="space-y-2"></div>
+        <p class="text-xs text-gray-400 mt-2">* コスト（時間×人数×時給）が高く、消耗度も高い会議を上位にランク</p>
+      </div>
+
+      <!-- タイプ別円グラフ -->
+      <div class="bg-white rounded-xl p-5 shadow border">
+        <h2 class="font-bold text-gray-700 mb-3">📊 会議タイプ別 時間内訳</h2>
+        <div class="flex items-center gap-4 flex-wrap">
+          <canvas id="pieChart" width="180" height="180"></canvas>
+          <div id="pieLegend" class="text-sm space-y-1.5 flex-1"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 会議リスト -->
+  <div class="bg-white rounded-xl p-5 shadow border">
+    <h2 class="font-bold text-gray-700 mb-3">📋 会議一覧</h2>
+    <div id="meetingList" class="space-y-2"></div>
+    <p id="noMeetings" class="text-gray-400 text-sm text-center py-4">会議を追加してください</p>
+  </div>
+</main>
+
+<script>
+const HOURLY_RATE = 5000; // ¥5000/h dummy
+const MEETING_TYPES = {
+  status: { label: '状況共有', emoji: '📊', color: '#3b82f6' },
+  decision: { label: '意思決定', emoji: '🎯', color: '#8b5cf6' },
+  brainstorm: { label: 'ブレスト', emoji: '💡', color: '#f59e0b' },
+  review: { label: 'レビュー', emoji: '📝', color: '#10b981' },
+  '1on1': { label: '1on1', emoji: '👥', color: '#06b6d4' },
+  training: { label: '研修', emoji: '📚', color: '#84cc16' },
+  social: { label: '懇親', emoji: '🎉', color: '#ec4899' },
+};
+
+let meetings = JSON.parse(localStorage.getItem('meetings-data') || '[]');
+
+function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function calcCost(duration, attendees) {
+  return Math.round((duration / 60) * attendees * HOURLY_RATE);
+}
+
+function calcDrainScore(drain, duration, attendees) {
+  return drain * (duration / 60) * Math.log(attendees + 1);
+}
+
+function setDefaultDatetime() {
+  const now = new Date();
+  const local = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  document.getElementById('mDatetime').value = local;
+}
+
+function updatePreview() {
+  const duration = parseInt(document.getElementById('mDuration').value) || 60;
+  const attendees = parseInt(document.getElementById('mAttendees').value) || 1;
+  const cost = calcCost(duration, attendees);
+  document.getElementById('costPreview').textContent = `試算コスト: ${cost.toLocaleString()}円 （${duration}分 × ${attendees}名 × 時給¥${HOURLY_RATE}）`;
+}
+
+function addMeeting() {
+  const name = document.getElementById('mName').value.trim();
+  const duration = parseInt(document.getElementById('mDuration').value) || 60;
+  const attendees = parseInt(document.getElementById('mAttendees').value) || 1;
+  const drain = parseInt(document.getElementById('mDrain').value) || 5;
+  const type = document.getElementById('mType').value;
+  const datetime = document.getElementById('mDatetime').value;
+  const note = document.getElementById('mNote').value.trim();
+  if (!name || !datetime) { alert('会議名と日時を入力してください'); return; }
+
+  meetings.push({ id: genId(), name, duration, attendees, drain, type, datetime, note, cost: calcCost(duration, attendees) });
+  meetings.sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
+  save(); render();
+
+  document.getElementById('mName').value = '';
+  document.getElementById('mNote').value = '';
+}
+
+function deleteMeeting(id) {
+  meetings = meetings.filter(m => m.id !== id);
+  save(); render();
+}
+
+function save() { localStorage.setItem('meetings-data', JSON.stringify(meetings)); }
+
+function render() {
+  const totalDrain = meetings.reduce((s, m) => s + calcDrainScore(m.drain, m.duration, m.attendees), 0);
+  const energyScore = Math.max(0, Math.min(100, Math.round(100 - totalDrain)));
+  const totalTime = meetings.reduce((s, m) => s + m.duration, 0);
+  const totalCost = meetings.reduce((s, m) => s + m.cost, 0);
+  const avgDrain = meetings.length > 0 ? (meetings.reduce((s, m) => s + m.drain, 0) / meetings.length).toFixed(1) : '0.0';
+
+  // Energy bar
+  const barColor = energyScore >= 60 ? '#10b981' : energyScore >= 30 ? '#f59e0b' : '#ef4444';
+  document.getElementById('energyScore').textContent = energyScore;
+  document.getElementById('energyBar').style.width = energyScore + '%';
+  document.getElementById('energyBar').style.background = barColor;
+  document.getElementById('energyBar').innerHTML = `<span class="text-white text-xs font-bold">${energyScore}%</span>`;
+  document.getElementById('statCount').textContent = meetings.length;
+  document.getElementById('statTime').textContent = (totalTime / 60).toFixed(1) + 'h';
+  document.getElementById('statCost').textContent = totalCost.toLocaleString() + '円';
+  document.getElementById('statDrain').textContent = avgDrain;
+
+  // Ranking
+  const ranking = [...meetings].sort((a, b) => {
+    const scoreA = a.cost * a.drain;
+    const scoreB = b.cost * b.drain;
+    return scoreB - scoreA;
+  }).slice(0, 5);
+  const rankDiv = document.getElementById('rankingList');
+  rankDiv.innerHTML = '';
+  if (ranking.length === 0) { rankDiv.innerHTML = '<p class="text-gray-400 text-sm">会議を追加するとランキングが表示されます</p>'; }
+  ranking.forEach((m, i) => {
+    const score = Math.round(m.cost * m.drain / 1000);
+    const div = document.createElement('div');
+    div.className = 'flex items-center gap-3 p-3 rounded-lg border ' + (i === 0 ? 'border-red-200 bg-red-50' : 'border-gray-200');
+    div.innerHTML = `
+      <span class="text-lg font-bold ${i === 0 ? 'text-red-500' : 'text-gray-400'}">${['🥇','🥈','🥉','4','5'][i]}</span>
+      <div class="flex-1 min-w-0">
+        <p class="font-medium text-sm truncate">${m.name}</p>
+        <p class="text-xs text-gray-500">${m.duration}分・${m.attendees}名・消耗度${m.drain}/10・${MEETING_TYPES[m.type]?.emoji}</p>
+      </div>
+      <div class="text-right text-xs">
+        <div class="font-bold text-red-600">${m.cost.toLocaleString()}円</div>
+        <div class="text-gray-400">スコア${score}</div>
+      </div>
+    `;
+    rankDiv.appendChild(div);
+  });
+
+  // Pie chart
+  drawPie();
+
+  // Meeting list
+  const list = document.getElementById('meetingList');
+  const noM = document.getElementById('noMeetings');
+  list.innerHTML = '';
+  if (meetings.length === 0) { noM.classList.remove('hidden'); }
+  else {
+    noM.classList.add('hidden');
+    meetings.forEach(m => {
+      const t = MEETING_TYPES[m.type];
+      const div = document.createElement('div');
+      div.className = 'flex items-start gap-3 p-3 border rounded-lg hover:bg-gray-50';
+      const dt = new Date(m.datetime);
+      div.innerHTML = `
+        <span class="text-xl mt-0.5">${t?.emoji || '📅'}</span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-medium text-sm">${m.name}</span>
+            <span class="text-xs px-2 py-0.5 rounded-full text-white" style="background:${t?.color || '#666'}">${t?.label || ''}</span>
+          </div>
+          <div class="text-xs text-gray-500 mt-0.5 flex gap-3 flex-wrap">
+            <span>${dt.toLocaleDateString('ja-JP')} ${dt.toLocaleTimeString('ja-JP', {hour:'2-digit',minute:'2-digit'})}</span>
+            <span>${m.duration}分・${m.attendees}名</span>
+            <span class="text-red-500">消耗度${m.drain}/10</span>
+            <span class="text-blue-500">¥${m.cost.toLocaleString()}</span>
+          </div>
+          ${m.note ? `<p class="text-xs text-gray-400 mt-1">${m.note}</p>` : ''}
+        </div>
+        <button onclick="deleteMeeting('${m.id}')" class="text-gray-400 hover:text-red-500 text-xs" aria-label="削除">✕</button>
+      `;
+      list.appendChild(div);
+    });
+  }
+}
+
+function drawPie() {
+  const canvas = document.getElementById('pieChart');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 180, 180);
+
+  const typeTotals = {};
+  meetings.forEach(m => { typeTotals[m.type] = (typeTotals[m.type] || 0) + m.duration; });
+  const entries = Object.entries(typeTotals).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((s, [, v]) => s + v, 0);
+
+  if (total === 0) {
+    ctx.fillStyle = '#e5e7eb';
+    ctx.beginPath(); ctx.arc(90, 90, 80, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9ca3af'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('データなし', 90, 95);
+  } else {
+    let startAngle = -Math.PI / 2;
+    entries.forEach(([type, duration]) => {
+      const slice = (duration / total) * Math.PI * 2;
+      const t = MEETING_TYPES[type];
+      ctx.beginPath();
+      ctx.moveTo(90, 90);
+      ctx.arc(90, 90, 80, startAngle, startAngle + slice);
+      ctx.closePath();
+      ctx.fillStyle = t?.color || '#999';
+      ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      startAngle += slice;
+    });
+    // Center donut
+    ctx.beginPath(); ctx.arc(90, 90, 40, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.fillStyle = '#1f2937'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText((total / 60).toFixed(1) + 'h', 90, 93);
+  }
+
+  // Legend
+  const legend = document.getElementById('pieLegend');
+  legend.innerHTML = '';
+  entries.forEach(([type, duration]) => {
+    const t = MEETING_TYPES[type];
+    const div = document.createElement('div');
+    div.className = 'flex items-center gap-2';
+    div.innerHTML = `<span class="w-3 h-3 rounded-full flex-shrink-0" style="background:${t?.color || '#999'}"></span><span class="text-xs">${t?.emoji || ''} ${t?.label || type}</span><span class="text-xs text-gray-400 ml-auto">${(duration/60).toFixed(1)}h</span>`;
+    legend.appendChild(div);
+  });
+}
+
+function exportCSV() {
+  let csv = '会議名,日時,時間(分),参加人数,消耗度,タイプ,コスト(円),メモ\n';
+  meetings.forEach(m => {
+    csv += `"${m.name}","${m.datetime}",${m.duration},${m.attendees},${m.drain},"${MEETING_TYPES[m.type]?.label || m.type}",${m.cost},"${m.note}"\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'meetings.csv'; a.click();
+}
+
+document.getElementById('addMeeting').addEventListener('click', addMeeting);
+document.getElementById('mDuration').addEventListener('input', updatePreview);
+document.getElementById('mAttendees').addEventListener('input', updatePreview);
+document.getElementById('mDrain').addEventListener('input', () => {
+  document.getElementById('drainVal').textContent = document.getElementById('mDrain').value;
+});
+document.getElementById('btnCSV').addEventListener('click', exportCSV);
+
+setDefaultDatetime();
+updatePreview();
+render();
+</script>
+</body>
+</html>
